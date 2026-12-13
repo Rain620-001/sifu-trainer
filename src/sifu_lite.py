@@ -9,7 +9,8 @@ Hotkeys (work while the game is focused):
 
 When Sifu closes after the trainer was connected to it, a small window asks for a
 Ko-fi donation ("Later" = ask again on the 5th game quit, "NEVER!!!" = never again).
-The choice is kept in data\\donation.json.
+The choice is kept in data\\donation.json. A clickable Ko-fi strip along the bottom of
+the window opens the same page (plain text; nothing is downloaded or shown from the web).
 """
 import json
 import os
@@ -661,16 +662,25 @@ def mod_detail(row, index, status, pending=False):
         lines.append('Last error: ' + short_error(status.get('modifier_error') or m.get('error'), 100))
     return '\r\n'.join(lines)
 
-BASE_W, BASE_H = 380, 450   # smallest client size (DIP); everything fits exactly at this size
+BODY_H = 450                 # height of everything above the Ko-fi banner (DIP)
+BANNER_H = 30                # Ko-fi banner strip along the bottom edge
+BASE_W, BASE_H = 380, BODY_H + BANNER_H   # smallest client size (DIP); everything fits exactly at this size
 
 
 def compute_layout(cw, ch, tab=0):
     """Control rectangles (x, y, w, h) in DIP for a client area of cw x ch DIP.
     Width stretches labels/slider/buttons; extra height goes to the status text box
-    (on the Modifiers tab it goes to the modifier list instead)."""
+    (on the Modifiers tab it goes to the modifier list instead). The Ko-fi banner
+    always fills the bottom BANNER_H of the window."""
     cw, ch = max(cw, BASE_W), max(ch, BASE_H)
+    L = _body_layout(cw, ch - BANNER_H, tab)
+    L['banner'] = (0, ch - BANNER_H, cw, BANNER_H)
+    return L
+
+
+def _body_layout(cw, ch, tab):
     if tab == 2:
-        L = compute_layout(cw, BASE_H, 0)
+        L = _body_layout(cw, BODY_H, 0)
         inner = cw - 28
         bottom = ch - 46
         for key in ('pick', 'auto', 'reconnect'):
@@ -689,7 +699,7 @@ def compute_layout(cw, ch, tab=0):
         L['mod_desc'] = (14, desc_top, inner, 62)
         return L
     inner = cw - 28
-    detail_h = ch - (BASE_H - 34)
+    detail_h = ch - (BODY_H - 34)
     dy = detail_h - 34
     bw = (inner - 12) // 3
     L = {
@@ -1253,6 +1263,14 @@ def run_ui():
     font = gdi32.CreateFontW(-S(14), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, 'Segoe UI')
     bold = gdi32.CreateFontW(-S(14), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, 'Segoe UI')
     hinst = kernel32.GetModuleHandleW(None)
+    gdi32.SetTextColor.argtypes = gdi32.SetBkColor.argtypes = [w.HDC, w.DWORD]
+    gdi32.CreateSolidBrush.argtypes = [w.DWORD]
+    gdi32.CreateSolidBrush.restype = w.HBRUSH
+    user32.SetCursor.argtypes = [w.HANDLE]
+    user32.InvalidateRect.argtypes = [w.HWND, w.LPVOID, w.BOOL]
+    BANNER_BG = 0x82561D        # RGB(29, 86, 130): deep blue, white text stays readable
+    banner_brush = gdi32.CreateSolidBrush(BANNER_BG)
+    hand_cursor = user32.LoadCursorW(None, ctypes.c_void_p(32649))  # IDC_HAND
 
     host = HostLink(HERE / 'python.exe' if (HERE / 'python.exe').exists() else sys.executable,
                     HERE / 'trainer_host.py', DATA_DIR)
@@ -1260,7 +1278,7 @@ def run_ui():
     ID_DEFLECT, ID_AVOID, ID_THRESH_ON, ID_SLIDER, ID_PICK, ID_AUTO, ID_RECONNECT, \
         ID_GUARD_ON, ID_GUARD_SET, ID_GUARD_CLR, ID_DODGE_ON, ID_DODGE_SET, ID_DODGE_CLR, ID_THRESH_HELP, \
         ID_GRAB, ID_TABS, ID_ATK_SLIDER, ID_ATK_RESET, ID_WHIFF, \
-        ID_MOD_CAT, ID_MOD_RESET, ID_MOD_LIST, ID_MOD_OPT, ID_MOD_FORCE, ID_DEFLECT_HIT, ID_DEFLECT_ALL, ID_PRAISE, ID_REPLAY, ID_LOGIN, ID_BODIES, ID_PUSH = range(101, 132)
+        ID_MOD_CAT, ID_MOD_RESET, ID_MOD_LIST, ID_MOD_OPT, ID_MOD_FORCE, ID_DEFLECT_HIT, ID_DEFLECT_ALL, ID_PRAISE, ID_REPLAY, ID_LOGIN, ID_BODIES, ID_PUSH, ID_BANNER = range(101, 133)
     ctl = {}
     state = {'status': None, 'shown': {}, 'dragging': False, 'closing': False, 'hotkeys': True, 'capture': None,
              'min_track': None, 'tab': 0, 'atk_dragging': False,
@@ -1298,6 +1316,8 @@ def run_ui():
                 hdwp = user32.DeferWindowPos(hdwp, ctl[key], None, S(x), S(y), S(cw), S(ch), 0x0014)
         if hdwp:
             user32.EndDeferWindowPos(hdwp)
+        if ctl.get('banner'):  # centred text: repaint all of it, not only the newly exposed strip
+            user32.InvalidateRect(ctl['banner'], None, True)
 
     def set_text(key, text):
         if state['shown'].get(key) != text:
@@ -1687,7 +1707,19 @@ def run_ui():
                     host.send('target', game_exe='')
                 elif cid == ID_RECONNECT:
                     host.send('reconnect')
+                elif cid == ID_BANNER:  # STN_CLICKED on the Ko-fi banner
+                    try:
+                        os.startfile(DONATE_URL)
+                    except OSError:
+                        pass
                 return 0
+            if msg == 0x0138 and lparam and lparam == ctl.get('banner'):  # WM_CTLCOLORSTATIC
+                gdi32.SetTextColor(wparam, 0xFFFFFF)
+                gdi32.SetBkColor(wparam, BANNER_BG)
+                return banner_brush
+            if msg == 0x0020 and wparam and wparam == ctl.get('banner'):  # WM_SETCURSOR over the banner
+                user32.SetCursor(hand_cursor)
+                return 1
             if msg == WM_NOTIFY and lparam:
                 hdr = ctypes.cast(lparam, ctypes.POINTER(NMHDR)).contents
                 if hdr.hwndFrom == ctl.get('tabs') and hdr.code == TCN_SELCHANGE:
@@ -1848,6 +1880,9 @@ def run_ui():
     add('pick', 'BUTTON', 'Pick game exe\u2026', 14, 346, 118, 30, BS_PUSHBUTTON | WS_TABSTOP, ID_PICK)
     add('auto', 'BUTTON', 'Auto-detect', 138, 346, 106, 30, BS_PUSHBUTTON | WS_TABSTOP, ID_AUTO)
     add('reconnect', 'BUTTON', 'Reconnect', 250, 346, 116, 30, BS_PUSHBUTTON | WS_TABSTOP, ID_RECONNECT)
+    # Ko-fi banner: plain text drawn by the trainer, opens the page only when clicked (no web content)
+    add('banner', 'STATIC', '♥  Enjoying Sifu Trainer? Support it on Ko-fi', 0, BODY_H, BASE_W, BANNER_H,
+        0x0100 | 0x0001 | 0x0200 | SS_ENDELLIPSIS, ID_BANNER, fnt=bold)  # SS_NOTIFY | SS_CENTER | SS_CENTERIMAGE
 
     ok1 = user32.RegisterHotKey(hwnd, 1, MOD_NOREPEAT, HOTKEY_DEFLECT)
     ok2 = user32.RegisterHotKey(hwnd, 2, MOD_NOREPEAT, HOTKEY_AVOID)
@@ -1883,6 +1918,7 @@ def run_ui():
             user32.DispatchMessageW(ctypes.byref(msg))
     gdi32.DeleteObject(font)
     gdi32.DeleteObject(bold)
+    gdi32.DeleteObject(banner_brush)
 
 
 if __name__ == '__main__':

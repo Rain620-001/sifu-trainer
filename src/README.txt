@@ -40,6 +40,8 @@ When you quit Sifu, the trainer may ask if you'd like to support it on Ko-fi:
     https://ko-fi.com/illbeacatwhenidie
   "Later"    - it asks again after 5 more game quits.
   "NEVER!!!" - it never asks again.
+The strip at the bottom of the trainer window opens the same page when
+clicked. It's plain text: no ads, nothing is loaded from the internet.
 
 ANTIVIRUS NOTE
 --------------

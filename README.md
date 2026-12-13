@@ -98,6 +98,9 @@ If the trainer made your runs more fun, you can buy me a coffee on Ko-fi:
 When you quit Sifu, the trainer may ask about this once in a while. Pick **Later** (asked again after 5 game quits)
 or **NEVER!!!** (never asked again). The choice is stored in `data\donation.json`.
 
+There is also a small "Support it on Ko-fi" strip at the bottom of the trainer window. It is plain text
+drawn by the trainer (no ads, nothing loaded from the web) and only opens the Ko-fi page when you click it.
+
 ## Credits
 
 - [Python](https://www.python.org): Python Software Foundation License
